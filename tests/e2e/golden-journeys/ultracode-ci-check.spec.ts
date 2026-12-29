@@ -173,7 +173,22 @@ test('ultracode in the real app', async ({}, testInfo) => {
     check(`card on its row, ${when}`, off, -6)
   }
   const closeCard = async () => {
+    const focus = await page.evaluate(() => {
+      const el = document.activeElement
+      return `${el?.tagName} ${el?.getAttribute('role') ?? ''} ${el?.getAttribute('data-slot') ?? ''}`
+    })
     await page.keyboard.press('Escape')
+    const began = Date.now()
+    await expect
+      .poll(() => menu().count(), { timeout: 5000 })
+      .toBe(0)
+      .catch(() => {})
+    const open = await menu().count()
+    console.log(`   Escape from ${focus}: menu open ${open} after ${Date.now() - began}ms`)
+    check('Escape closes the menu', open, 0)
+    if (open) {
+      await page.keyboard.press('Escape')
+    }
     await wait(500)
   }
   const setLevel = async (presses: number) => {
