@@ -9,6 +9,10 @@ import {
 } from '../desktop/electron-fixtures/orca-restart'
 import { waitForActiveWorktree, waitForSessionReady } from '../desktop/renderer-probes/store'
 import { createSeededTestRepo } from '../workspaces/repository-fixtures/seeded-test-repo'
+import {
+  createStructuredAgentSessionOperationId,
+  structuredAgentSessionPayloadFingerprint
+} from '../../../src/shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
 import { cleanupTestRepository } from '../global-teardown'
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'orca-ultracode-ci-'))
@@ -395,6 +399,55 @@ test('ultracode in the real app', async ({}, testInfo) => {
         .count()
       await send('after restart')
       check('message after restart', await ran(count + 1), 'effort=max ultracode=false')
+    })
+
+    await part('an older phone turns it on as the level, after it was switched off', async () => {
+      const sessionId = await page.evaluate(() => {
+        const tabs = Object.values(window.__store!.getState().unifiedTabsByWorktree).flat()
+        return tabs.find((tab) => tab.contentType === 'agent-session')?.entityId ?? ''
+      })
+      const fields = { key: 'effort', value: 'ultracode' }
+      let answer = ''
+      for (let fence = 1; fence <= 40 && !answer.includes('"value"'); fence += 1) {
+        const params = {
+          envelope: {
+            sessionId,
+            clientOperationId: createStructuredAgentSessionOperationId(() => crypto.randomUUID()),
+            expectedRuntimeFence: fence,
+            payloadFingerprint: structuredAgentSessionPayloadFingerprint({
+              method: 'agentSession.setOption',
+              sessionId,
+              fields
+            })
+          },
+          ...fields
+        }
+        answer = await page.evaluate(
+          async (p) =>
+            JSON.stringify(
+              await window.api.runtime.call({ method: 'agentSession.setOption', params: p })
+            ),
+          params
+        )
+      }
+      console.log('   older client pick:', answer.slice(0, 400))
+      await wait(3000)
+      check('older pick shows Extra high with it on', await inChat(), {
+        level: 'Extra high',
+        ultracode: 'true'
+      })
+      await closeChatMenu()
+      const count = await chat()
+        .getByText(/^RAN model=/)
+        .count()
+      await send('from an older phone')
+      check('older pick runs with it on', await ran(count + 1), 'effort=xhigh ultracode=true')
+      await inChat()
+      await ucode().click()
+      await wait(2000)
+      await closeChatMenu()
+      await send('off again')
+      check('off again keeps Extra high', await ran(count + 2), 'effort=xhigh ultracode=false')
     })
 
     await part('no level chosen: on, then off', async () => {
